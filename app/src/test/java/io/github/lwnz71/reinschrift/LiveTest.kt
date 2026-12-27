@@ -46,8 +46,35 @@ class LiveTest {
         live.update(field, "Wir treffen uns am Dienstag um 15 Uhr.")
         live.update(field, "Wir treffen uns am Mittwoch.")
         assertEquals("Hallo. Wir treffen uns am Mittwoch.", field.text)
-        live.update(field, "")
+        live.clear(field)
         assertEquals("Hallo.", field.text)
+    }
+
+    @Test
+    fun entferntAlleEtappenGemeinsam() {
+        val field = FakeField("Von Hand.")
+        val live = LiveText()
+        live.update(field, "Erste Etappe.", final = true)
+        assertTrue(live.resume(field))
+        live.update(field, "Zweite Etappe.", final = true)
+        assertTrue(live.resume(field))
+        live.update(field, "Dritte")
+        live.update(field, "Dritter Teil")
+        assertEquals("Von Hand. Erste Etappe. Zweite Etappe. Dritter Teil", field.text)
+        live.clear(field)
+        assertEquals("Von Hand.", field.text)
+        assertFalse(live.resume(field))
+    }
+
+    @Test
+    fun setztNachDemAbschickenNichtFort() {
+        val field = FakeField()
+        val live = LiveText()
+        live.update(field, "Gesendet.", final = true)
+        field.text = ""
+        assertFalse(live.resume(field))
+        live.clear(field)
+        assertEquals("", field.text)
     }
 
     @Test

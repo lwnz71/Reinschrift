@@ -13,11 +13,28 @@ interface Editor {
 /**
  * Hält den diktierten Text in einem Feld aktuell und ersetzt nur das geänderte Ende.
  * Hat jemand inzwischen getippt, den Cursor bewegt oder abgeschickt, wird nichts mehr angefasst.
+ * Mehrere Diktate direkt hintereinander gehören zusammen und lassen sich gemeinsam entfernen.
  */
 class LiveText {
     private var written = ""
+
+    /** Der Teil von [written] aus früheren Diktaten, der sich nicht mehr ändert. */
+    private var kept = ""
     private var lead: String? = null
     private var lost = false
+
+    /** Setzt das vorige Diktat fort; false, wenn dessen Text nicht mehr direkt vor dem Cursor steht. */
+    fun resume(editor: Editor): Boolean {
+        if (lost || written.isEmpty() || !intact(editor)) return false
+        kept = written
+        lead = null
+        return true
+    }
+
+    /** Entfernt alles Diktierte, auch aus den fortgesetzten Diktaten. */
+    fun clear(editor: Editor) {
+        if (!lost && intact(editor)) replace(editor, "")
+    }
 
     /**
      * Liefert false, wenn der Text nicht in das Feld geschrieben werden konnte.
@@ -30,16 +47,21 @@ class LiveText {
             if (before == null && !final) return false
             TextCleaner.joinTo(before, "").also { lead = it }
         }
-        if (written.isNotEmpty() && editor.before(written.length) != written) {
+        if (!intact(editor)) {
             lost = true
             return false
         }
-        val target = if (text.isEmpty()) "" else start + text
+        replace(editor, kept + start + text)
+        return true
+    }
+
+    private fun intact(editor: Editor) = written.isEmpty() || editor.before(written.length) == written
+
+    private fun replace(editor: Editor, target: String) {
         val same = commonStart(written, target)
         if (same < written.length) editor.delete(written.length - same)
         if (same < target.length) editor.insert(target.substring(same))
         written = target
-        return true
     }
 
     private fun commonStart(a: String, b: String): Int {

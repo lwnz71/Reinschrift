@@ -10,11 +10,8 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
-import android.view.KeyCharacterMap
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.EditorInfo
@@ -28,12 +25,11 @@ import kotlin.math.roundToInt
 
 /** Blendet in Textfeldern den Diktierknopf ein und schreibt das Ergebnis neben jeder Tastatur ins Feld. */
 class DictationService : AccessibilityService(), BubbleView.Listener, DictationSession.Listener {
-    private data class Field(val app: String?, val id: Int, val multiLine: Boolean, val web: Boolean) {
+    private data class Field(val app: String?, val id: Int, val multiLine: Boolean) {
         constructor(info: EditorInfo) : this(
             info.packageName,
             info.fieldId,
             multiLine = info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
-            web = info.inputType and InputType.TYPE_MASK_VARIATION in WEB_VARIATIONS,
         )
     }
 
@@ -163,7 +159,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
 
     override fun onCancel() {
         session.cancel()
-        write("")
+        editor()?.let(liveText::clear)
         target = null
     }
 
@@ -174,14 +170,12 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
             return
         }
         target = field
-        liveText = LiveText()
+        if (editor()?.let(liveText::resume) != true) liveText = LiveText()
         try {
             session.start()
         } catch (_: Exception) {
             toast("Das Mikrofon ist gerade nicht verfügbar.")
-            return
         }
-        openKeyboard()
     }
 
     override fun onState(state: DictationState) {
@@ -214,29 +208,14 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
 
     /** Bringt das Textfeld auf den Stand von [text]; false, wenn das nicht mehr gefahrlos geht. */
     private fun write(text: String, final: Boolean = false): Boolean {
-        val connection = inputMethod?.currentInputConnection ?: return false
-        val place = target?.takeIf { it == field } ?: return false
-        val fitting = if (place.multiLine) text else text.replace(LINE_BREAKS, " ")
-        return liveText.update(ConnectionEditor(connection), fitting, final)
+        val editor = editor() ?: return false
+        val fitting = if (target?.multiLine == true) text else text.replace(LINE_BREAKS, " ")
+        return liveText.update(editor, fitting, final)
     }
 
-    /**
-     * Öffnet die Tastatur, falls das Feld nur den Cursor hat (z. B. nach dem Öffnen eines Chats).
-     * Webseiten verstünden die Taste als Eingabe, dort unterbleibt es.
-     */
-    private fun openKeyboard() {
-        val connection = inputMethod?.currentInputConnection ?: return
-        if (target?.web != false) return
-        val now = SystemClock.uptimeMillis()
-        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            connection.sendKeyEvent(
-                KeyEvent(
-                    now, now, action, KeyEvent.KEYCODE_DPAD_CENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                    KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
-                ),
-            )
-        }
-    }
+    /** Zugriff auf das Feld, für das diktiert wird, solange der Cursor noch dort steht. */
+    private fun editor(): Editor? =
+        inputMethod?.currentInputConnection?.takeIf { target != null && target == field }?.let(::ConnectionEditor)
 
     private class ConnectionEditor(private val connection: InputMethod.AccessibilityInputConnection) : Editor {
         override fun before(length: Int): String? =
@@ -253,10 +232,6 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
 
     companion object {
         private val LINE_BREAKS = Regex("\\s*\\n\\s*")
-        private val WEB_VARIATIONS = setOf(
-            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
-            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
-        )
 
         /** Ob der Diktierknopf in den Android-Einstellungen eingeschaltet ist. */
         @Volatile
