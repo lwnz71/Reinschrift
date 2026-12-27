@@ -24,9 +24,12 @@ class Transcriber(
 
     /** Übernimmt [files] und löscht sie; bei Fehlern bleibt eine Kopie für [retry]. */
     suspend fun process(kind: Kind, files: List<File>): Entry {
-        val entry = Entry(UUID.randomUUID().toString(), System.currentTimeMillis(), kind)
-        return run(entry, files)
+        return run(newEntry(kind), files)
     }
+
+    /** Übernimmt einen Text, der schon live entstanden ist, und löscht die Aufnahme. */
+    suspend fun keep(kind: Kind, text: String, recording: File): Entry =
+        newEntry(kind).copy(text = text).also { store(it, listOf(recording)) }
 
     suspend fun retry(entry: Entry): Entry = run(entry, entry.audio.map(::File))
 
@@ -39,17 +42,21 @@ class Transcriber(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            entry.copy(error = e.userMessage(), audio = keep(files))
+            entry.copy(error = e.userMessage(), audio = preserve(files))
         }
-        withContext(Dispatchers.IO) {
-            if (result.error.isEmpty()) files.forEach(File::delete)
-            // Fehlversuche immer merken, sonst wäre das Gesprochene verloren
-            if (settings.keepHistory || result.error.isNotEmpty()) history.put(result) else history.remove(result.id)
-        }
+        store(result, files)
         return result
     }
 
-    private suspend fun keep(files: List<File>): List<String> = withContext(Dispatchers.IO) {
+    private fun newEntry(kind: Kind) = Entry(UUID.randomUUID().toString(), System.currentTimeMillis(), kind)
+
+    private suspend fun store(entry: Entry, files: List<File>) = withContext(Dispatchers.IO) {
+        if (entry.error.isEmpty()) files.forEach(File::delete)
+        // Fehlversuche immer merken, sonst wäre das Gesprochene verloren
+        if (settings.keepHistory || entry.error.isNotEmpty()) history.put(entry) else history.remove(entry.id)
+    }
+
+    private suspend fun preserve(files: List<File>): List<String> = withContext(Dispatchers.IO) {
         failedDir.mkdirs()
         files.map { file ->
             if (file.parentFile == failedDir) return@map file.path

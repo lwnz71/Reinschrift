@@ -20,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -167,10 +168,22 @@ private fun GeminiSection(app: App) = Section("Gemini") {
     }
     if (result.isNotEmpty()) Hint(result)
     CheckRow(
+        "Beim Diktieren mitschreiben",
+        "Der Text erscheint schon beim Sprechen und wird laufend verbessert.",
+        app.settings.live,
+    ) { app.settings.live = it }
+    CheckRow(
         "Gründlicher arbeiten",
-        "Größeres Modell: genauer, aber langsamer und mit kleinerem Gratis-Kontingent.",
+        "Größeres Modell für Sprachnachrichten: genauer, aber langsamer und mit kleinerem Gratis-Kontingent.",
         app.settings.precise,
     ) { app.settings.precise = it }
+    OutlinedTextField(
+        app.settings.vocabulary,
+        onValueChange = { app.settings.vocabulary = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("Eigene Wörter") },
+        supportingText = { Text("Namen und Fachbegriffe, mit Komma getrennt. Gemini schreibt sie dann genau so.") },
+    )
 }
 
 @Composable

@@ -15,8 +15,6 @@ import kotlin.math.hypot
 /** Der schwebende Knopf mit seinen drei Zuständen und einem kleinen Abbrechen-Kreuz beim Aufnehmen. */
 @SuppressLint("ViewConstructor")
 class BubbleView(context: Context, private val listener: Listener) : View(context) {
-    enum class State { IDLE, RECORDING, WORKING }
-
     interface Listener {
         fun onTap()
         fun onCancel()
@@ -33,7 +31,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
     /** Nur so groß wie nötig, weil die Fläche Berührungen der App darunter abfängt. */
     val idleWidth = (68 * density).toInt()
     val viewHeight = idleWidth
-    val viewWidth get() = if (state == State.RECORDING) idleWidth + (40 * density).toInt() else idleWidth
+    val viewWidth get() = if (state == DictationState.RECORDING) idleWidth + (40 * density).toInt() else idleWidth
 
     private val centerX get() = viewWidth - idleWidth / 2f
     private val centerY = viewHeight / 2f
@@ -52,23 +50,23 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
 
     private var smoothLevel = 0f
 
-    var state = State.IDLE
+    var state = DictationState.IDLE
         set(value) {
             field = value
             smoothLevel = 0f
             contentDescription = when (value) {
-                State.IDLE -> "Diktieren"
-                State.RECORDING -> "Diktat beenden"
-                State.WORKING -> "Text wird geschrieben"
+                DictationState.IDLE -> "Diktieren"
+                DictationState.RECORDING -> "Diktat beenden"
+                DictationState.WORKING -> "Text wird geschrieben"
             }
             // Sonst könnte das Display mitten im Diktat ausgehen
-            keepScreenOn = value == State.RECORDING
+            keepScreenOn = value == DictationState.RECORDING
             requestLayout()
             invalidate()
         }
 
     init {
-        state = State.IDLE
+        state = DictationState.IDLE
         isClickable = true
     }
 
@@ -76,11 +74,11 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
 
     override fun onDraw(canvas: Canvas) {
         when (state) {
-            State.IDLE -> {
+            DictationState.IDLE -> {
                 circle(canvas, centerX, radius, INK)
                 icon(canvas, mic, centerX, 13 * density)
             }
-            State.RECORDING -> {
+            DictationState.RECORDING -> {
                 smoothLevel += (listener.level() - smoothLevel) * 0.3f
                 circle(canvas, centerX, radius + 8 * density * smoothLevel.coerceAtMost(1f), RED_SOFT)
                 circle(canvas, centerX, radius, RED)
@@ -89,7 +87,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                 icon(canvas, close, cancelX, 9 * density)
                 postInvalidateDelayed(FRAME_MS)
             }
-            State.WORKING -> {
+            DictationState.WORKING -> {
                 circle(canvas, centerX, radius, INK)
                 val r = 11 * density
                 val angle = (System.currentTimeMillis() % 1000) * 0.36f
@@ -125,12 +123,12 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                onCross = state == State.RECORDING && event.x < cancelX + cancelRadius + 6 * density
+                onCross = state == DictationState.RECORDING && event.x < cancelX + cancelRadius + 6 * density
                 downX = event.rawX
                 downY = event.rawY
                 dragging = false
                 held = false
-                if (state == State.IDLE) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
+                if (state == DictationState.IDLE) postDelayed(hold, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = event.rawX - downX

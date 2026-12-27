@@ -10,27 +10,36 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import io.github.lwnz71.reinschrift.App
-import io.github.lwnz71.reinschrift.data.Kind
-import io.github.lwnz71.reinschrift.engine.TextCleaner
+import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.ui.MainActivity
 import io.github.lwnz71.reinschrift.ui.copyText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Blendet in Textfeldern den Diktierknopf ein und schreibt das Ergebnis neben jeder Tastatur ins Feld. */
-class DictationService : AccessibilityService(), BubbleView.Listener {
-    private data class Field(val app: String?, val id: Int)
+class DictationService : AccessibilityService(), BubbleView.Listener, DictationSession.Listener {
+    private data class Field(val app: String?, val id: Int, val multiLine: Boolean, val web: Boolean) {
+        constructor(info: EditorInfo) : this(
+            info.packageName,
+            info.fieldId,
+            multiLine = info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
+            web = info.inputType and InputType.TYPE_MASK_VARIATION in WEB_VARIATIONS,
+        )
+    }
 
     private val app get() = application as App
     private val windows by lazy { getSystemService(WindowManager::class.java) }
-    private val recorder by lazy { Recorder(this, onLimit = ::finishRecording) }
+    private val session by lazy { DictationSession(app, this) }
 
     private var bubble: BubbleView? = null
     private val layout = WindowManager.LayoutParams(
@@ -46,11 +55,12 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
 
     /** Das Feld, für das diktiert wird; nur dort wird eingefügt. */
     private var target: Field? = null
+    private var liveText = LiveText()
 
     /** Beendet das Diktat beim Sperren, damit in der Tasche nichts weiterläuft. */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (recorder.running) finishRecording()
+            session.finish()
         }
     }
 
@@ -61,11 +71,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
 
     override fun onCreateInputMethod(): InputMethod = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
-            field = if (isDictatable(attribute.inputType)) {
-                Field(attribute.packageName, attribute.fieldId)
-            } else {
-                null
-            }
+            field = if (isDictatable(attribute.inputType)) Field(attribute) else null
             updateBubble()
         }
 
@@ -90,7 +96,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
     override fun onDestroy() {
         if (running) unregisterReceiver(screenOff)
         running = false
-        recorder.cancel()
+        session.cancel()
         hideBubble()
         super.onDestroy()
     }
@@ -98,8 +104,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
     // region Knopf
 
     private fun updateBubble() {
-        val busy = bubble?.state.let { it != null && it != BubbleView.State.IDLE }
-        if (field != null || busy) showBubble() else hideBubble()
+        if (field != null || session.state != DictationState.IDLE) showBubble() else hideBubble()
     }
 
     private fun showBubble() {
@@ -121,13 +126,6 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
         // Beim Aufnehmen wächst der Knopf nach links um das Abbrechen-Kreuz
         layout.x = (idleX - (view.viewWidth - view.idleWidth)).coerceAtLeast(0)
         layout.y = ((screen.height() - view.viewHeight) * app.settings.bubbleY).roundToInt()
-    }
-
-    private fun setState(state: BubbleView.State) {
-        val view = bubble ?: return
-        view.state = state
-        place(view)
-        windows.updateViewLayout(view, layout)
     }
 
     override fun onDrag(dx: Float, dy: Float) {
@@ -155,66 +153,98 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
 
     // region Diktat
 
-    override fun level() = recorder.level
+    override fun level() = session.level
 
-    override fun onTap() {
-        when (bubble?.state) {
-            BubbleView.State.IDLE -> startRecording()
-            BubbleView.State.RECORDING -> finishRecording()
-            else -> Unit
-        }
+    override fun onTap() = when (session.state) {
+        DictationState.IDLE -> startDictation()
+        DictationState.RECORDING -> session.finish()
+        DictationState.WORKING -> Unit
     }
 
     override fun onCancel() {
-        recorder.cancel()
-        backToIdle()
+        session.cancel()
+        write("")
+        target = null
     }
 
-    private fun startRecording() {
+    private fun startDictation() {
         if (!app.settings.ready || checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
             toast("Bitte zuerst die Einrichtung in Reinschrift abschließen.")
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
+        target = field
+        liveText = LiveText()
         try {
-            recorder.start()
+            session.start()
         } catch (_: Exception) {
             toast("Das Mikrofon ist gerade nicht verfügbar.")
             return
         }
-        target = field
-        setState(BubbleView.State.RECORDING)
-        if (app.settings.local) app.local.warmUp()
+        openKeyboard()
     }
 
-    private fun finishRecording() {
-        val file = recorder.stop() ?: return backToIdle()
-        setState(BubbleView.State.WORKING)
+    override fun onState(state: DictationState) {
+        bubble?.let { view ->
+            view.state = state
+            place(view)
+            windows.updateViewLayout(view, layout)
+        }
+        updateBubble()
+    }
+
+    override fun onText(text: String) {
+        write(text)
+    }
+
+    override fun onDone(entry: Entry) {
+        if (entry.error.isNotEmpty()) {
+            toast("${entry.error} Die Aufnahme liegt in Reinschrift.")
+        } else if (!write(entry.text, final = true)) {
+            // Lieber in die Zwischenablage als an eine falsche Stelle
+            copyText(entry.text)
+            toast("Das Textfeld wurde inzwischen geändert. Der ganze Text ist in der Zwischenablage.")
+        }
+        target = null
         app.scope.launch {
-            val entry = app.transcriber.process(Kind.DICTATION, listOf(file))
-            if (entry.error.isEmpty()) insert(entry.text) else toast("${entry.error} Die Aufnahme liegt in Reinschrift.")
-            backToIdle()
             // Das Netz ist gerade ohnehin aktiv, das kostet kaum Akku
             if (app.updater.checkDaily()) toast("Eine neue Version von Reinschrift ist da. Zum Installieren die App öffnen.")
         }
     }
 
-    private fun backToIdle() {
-        target = null
-        setState(BubbleView.State.IDLE)
-        updateBubble()
+    /** Bringt das Textfeld auf den Stand von [text]; false, wenn das nicht mehr gefahrlos geht. */
+    private fun write(text: String, final: Boolean = false): Boolean {
+        val connection = inputMethod?.currentInputConnection ?: return false
+        val place = target?.takeIf { it == field } ?: return false
+        val fitting = if (place.multiLine) text else text.replace(LINE_BREAKS, " ")
+        return liveText.update(ConnectionEditor(connection), fitting, final)
     }
 
-    private fun insert(text: String) {
-        val connection = inputMethod?.currentInputConnection
-        if (connection != null && target != null && target == field) {
-            val before = connection.getSurroundingText(1, 0, 0)?.let { it.text.subSequence(0, it.selectionStart) }
-            connection.commitText(TextCleaner.joinTo(before, text), 1, null)
-        } else {
-            // Lieber in die Zwischenablage als in ein falsches Feld
-            copyText(text)
-            toast("Das Textfeld wurde gewechselt. Der Text ist in der Zwischenablage.")
+    /**
+     * Öffnet die Tastatur, falls das Feld nur den Cursor hat (z. B. nach dem Öffnen eines Chats).
+     * Webseiten verstünden die Taste als Eingabe, dort unterbleibt es.
+     */
+    private fun openKeyboard() {
+        val connection = inputMethod?.currentInputConnection ?: return
+        if (target?.web != false) return
+        val now = SystemClock.uptimeMillis()
+        for (action in intArrayOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            connection.sendKeyEvent(
+                KeyEvent(
+                    now, now, action, KeyEvent.KEYCODE_DPAD_CENTER, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+                    KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE,
+                ),
+            )
         }
+    }
+
+    private class ConnectionEditor(private val connection: InputMethod.AccessibilityInputConnection) : Editor {
+        override fun before(length: Int): String? =
+            connection.getSurroundingText(length, 0, 0)?.let { it.text.substring(0, it.selectionStart) }
+
+        override fun delete(length: Int) = connection.deleteSurroundingText(length, 0)
+
+        override fun insert(text: String) = connection.commitText(text, 1, null)
     }
 
     // endregion
@@ -222,6 +252,12 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
     companion object {
+        private val LINE_BREAKS = Regex("\\s*\\n\\s*")
+        private val WEB_VARIATIONS = setOf(
+            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+        )
+
         /** Ob der Diktierknopf in den Android-Einstellungen eingeschaltet ist. */
         @Volatile
         var running = false

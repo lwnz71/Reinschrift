@@ -19,6 +19,15 @@ class Settings(context: Context) {
     /** Gründlicheres, aber langsameres Gemini-Modell verwenden. */
     var precise by stored("precise", false, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
 
+    /** Schon beim Sprechen mitschreiben (nur mit Gemini). */
+    var live by stored("live", true, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
+
+    /** Namen und Fachbegriffe, getrennt durch Kommas oder Zeilen. */
+    var vocabulary by stored("vocabulary", "", { k, d -> getString(k, d).orEmpty() }) { k, v -> putString(k, v) }
+
+    val vocabularyList
+        get() = vocabulary.split(',', '\n').map(String::trim).filter(String::isNotEmpty).distinct().take(MAX_WORDS)
+
     var keepHistory by stored("history", true, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
 
     /** Lage des Diktierknopfs als Anteil der Bildschirmgröße. */
@@ -50,5 +59,10 @@ class Settings(context: Context) {
             state = value
             prefs.edit { write(key, value) }
         }
+    }
+
+    private companion object {
+        /** Mehr Begriffe verschlechtern laut Google die Erkennung. */
+        const val MAX_WORDS = 100
     }
 }

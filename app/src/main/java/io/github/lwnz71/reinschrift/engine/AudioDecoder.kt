@@ -103,11 +103,7 @@ object AudioDecoder {
             samples.forEach { bytes.putShort((it * 32767).toInt().coerceIn(-32768, 32767).toShort()) }
             pcm.write(bytes.array())
         }
-        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            .put("RIFF".toByteArray()).putInt(36 + pcm.size()).put("WAVEfmt ".toByteArray())
-            .putInt(16).putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16)
-            .put("data".toByteArray()).putInt(pcm.size())
-        return header.array() + pcm.toByteArray()
+        return Wav.header(pcm.size(), rate) + pcm.toByteArray()
     }
 
     const val TOO_LARGE = "Die Aufnahme ist zu groß für Gemini. Mit „Lokal arbeiten“ geht es ohne diese Grenze."

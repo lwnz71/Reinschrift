@@ -49,11 +49,10 @@ import io.github.lwnz71.reinschrift.R
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.dictation.DictationService
-import io.github.lwnz71.reinschrift.dictation.Recorder
+import io.github.lwnz71.reinschrift.dictation.DictationSession
+import io.github.lwnz71.reinschrift.dictation.DictationState
 import io.github.lwnz71.reinschrift.update.Release
 import kotlinx.coroutines.launch
-
-private enum class Dictation { IDLE, RECORDING, WORKING }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +67,9 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
         app.scope.launch { app.updater.checkDaily() }
         onPauseOrDispose { }
     }
+    val dictation = remember { HomeDictation(app) }
+    // Im Hintergrund liefert das Mikrofon nur Stille, deshalb das Diktat dann abschließen
+    LifecycleStartEffect(Unit) { onStopOrDispose { dictation.finish() } }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { micAllowed = it }
 
     Scaffold(
@@ -77,13 +79,16 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
                 actions = { ActionIcon(R.drawable.ic_tune, "Einstellungen", onSettings) },
             )
         },
-        floatingActionButton = { if (app.settings.ready && micAllowed) DictateButton(app) },
+        floatingActionButton = { if (app.settings.ready && micAllowed) DictateButton(dictation.state, dictation::toggle) },
     ) { padding ->
         LazyColumn(
             Modifier.padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (dictation.text.isNotEmpty()) {
+                item { Text(dictation.text, Modifier.padding(8.dp), style = MaterialTheme.typography.bodyLarge) }
+            }
             app.updater.available?.let { release ->
                 item { UpdateCard(release, app.updater::install) }
             }
@@ -166,58 +171,58 @@ private fun SetupStep(text: String, done: Boolean, action: String, onClick: () -
     }
 }
 
-/** Diktieren direkt in der App; das Ergebnis landet in der Zwischenablage. */
-@Composable
-private fun DictateButton(app: App) {
-    val context = LocalContext.current
-    var state by remember { mutableStateOf(Dictation.IDLE) }
-    lateinit var recorder: Recorder
-    fun finish() {
-        val file = recorder.stop()
-        if (file == null) {
-            state = Dictation.IDLE
-            return
-        }
-        state = Dictation.WORKING
-        app.scope.launch {
-            val entry = app.transcriber.process(Kind.DICTATION, listOf(file))
-            if (entry.error.isEmpty()) context.copyText(entry.text)
-            state = Dictation.IDLE
+/** Diktat direkt in der App; das Ergebnis landet in der Zwischenablage. */
+private class HomeDictation(private val app: App) : DictationSession.Listener {
+    private val session = DictationSession(app, this)
+    var state by mutableStateOf(DictationState.IDLE)
+        private set
+    var text by mutableStateOf("")
+        private set
+
+    fun toggle() {
+        when (state) {
+            DictationState.IDLE -> runCatching { session.start() }
+            DictationState.RECORDING -> session.finish()
+            DictationState.WORKING -> Unit
         }
     }
-    recorder = remember { Recorder(app, onLimit = ::finish) }
-    // Im Hintergrund liefert das Mikrofon nur Stille, deshalb das Diktat dann abschließen
-    LifecycleStartEffect(Unit) { onStopOrDispose { if (recorder.running) finish() } }
 
-    ExtendedFloatingActionButton(
-        onClick = {
-            when (state) {
-                Dictation.IDLE -> if (runCatching { recorder.start() }.isSuccess) {
-                    state = Dictation.RECORDING
-                    if (app.settings.local) app.local.warmUp()
-                }
-                Dictation.RECORDING -> finish()
-                Dictation.WORKING -> Unit
-            }
-        },
-        icon = {
-            when (state) {
-                Dictation.IDLE -> Icon(painterResource(R.drawable.ic_mic), null)
-                Dictation.RECORDING -> Icon(painterResource(R.drawable.ic_stop), null)
-                Dictation.WORKING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            }
-        },
-        text = {
-            Text(
-                when (state) {
-                    Dictation.IDLE -> "Diktieren"
-                    Dictation.RECORDING -> "Fertig"
-                    Dictation.WORKING -> "Schreibt …"
-                },
-            )
-        },
-    )
+    fun finish() = session.finish()
+
+    override fun onState(state: DictationState) {
+        this.state = state
+        if (state == DictationState.IDLE) text = ""
+    }
+
+    override fun onText(text: String) {
+        this.text = text
+    }
+
+    override fun onDone(entry: Entry) {
+        if (entry.error.isEmpty()) app.copyText(entry.text)
+    }
 }
+
+@Composable
+private fun DictateButton(state: DictationState, onClick: () -> Unit) = ExtendedFloatingActionButton(
+    onClick = onClick,
+    icon = {
+        when (state) {
+            DictationState.IDLE -> Icon(painterResource(R.drawable.ic_mic), null)
+            DictationState.RECORDING -> Icon(painterResource(R.drawable.ic_stop), null)
+            DictationState.WORKING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
+    },
+    text = {
+        Text(
+            when (state) {
+                DictationState.IDLE -> "Diktieren"
+                DictationState.RECORDING -> "Fertig"
+                DictationState.WORKING -> "Schreibt …"
+            },
+        )
+    },
+)
 
 @Composable
 fun EntryCard(entry: Entry, onDelete: () -> Unit, onRetry: () -> Unit) {
