@@ -12,10 +12,13 @@ import androidx.compose.ui.test.performClick
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.ui.HomeScreen
+import io.github.lwnz71.reinschrift.ui.UpdateCard
+import io.github.lwnz71.reinschrift.update.Release
 import io.github.lwnz71.reinschrift.ui.ReinschriftTheme
 import io.github.lwnz71.reinschrift.ui.SettingsScreen
 import io.github.lwnz71.reinschrift.ui.ShareSheet
 import io.github.lwnz71.reinschrift.ui.ShareState
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +42,12 @@ class ScreenTest {
             "Bring bitte die Unterlagen mit. Weißt du, ob Jana auch kommt?",
     )
 
+    /** Tests sollen nicht ins Netz gehen. */
+    @Before
+    fun ohneNetz() {
+        app.settings.autoUpdate = false
+    }
+
     private fun show(name: String, content: @Composable () -> Unit) {
         rule.setContent { ReinschriftTheme(content) }
         rule.waitForIdle()
@@ -60,6 +69,13 @@ class ScreenTest {
         rule.onNodeWithText("• Treffen am Dienstag", substring = true).performClick()
         rule.onNodeWithText("Ganzer Text").assertExists()
         capture("start-offen")
+    }
+
+    @Test
+    fun updateHinweisZeigtFehler() {
+        show("update") { UpdateCard(Release("9.9.9", "")) { _, _ -> throw UserError("Download fehlgeschlagen.") } }
+        rule.onNodeWithText("Version 9.9.9 installieren").performClick()
+        rule.onNodeWithText("Download fehlgeschlagen.").assertExists()
     }
 
     @Test

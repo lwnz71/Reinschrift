@@ -11,6 +11,7 @@ import io.github.lwnz71.reinschrift.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -38,7 +39,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         // Reste abgebrochener Vorgänge entfernen
-        cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+        val leftovers = cacheDir.listFiles().orEmpty()
+        scope.launch(Dispatchers.IO) { leftovers.forEach { it.deleteRecursively() } }
     }
 }
 

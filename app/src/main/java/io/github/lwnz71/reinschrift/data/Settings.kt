@@ -25,18 +25,18 @@ class Settings(context: Context) {
     var bubbleX by stored("bubbleX", 1f, SharedPreferences::getFloat) { k, v -> putFloat(k, v) }
     var bubbleY by stored("bubbleY", 0.4f, SharedPreferences::getFloat) { k, v -> putFloat(k, v) }
 
-    var geminiKey by secret("geminiKey")
+    var geminiKey by stored(
+        "geminiKey", "",
+        { k, _ -> SecretBox.decrypt(getString(k, "").orEmpty()) },
+        { k, v -> putString(k, SecretBox.encrypt(v)) },
+    )
 
-    /** Nur nötig, solange das Repository privat ist. */
-    var githubToken by secret("githubToken")
+    var autoUpdate by stored("autoUpdate", true, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
+
+    /** Zeitpunkt der letzten Prüfung, bei der die App aktuell war. */
+    var upToDateAt by stored("upToDateAt", 0L, SharedPreferences::getLong) { k, v -> putLong(k, v) }
 
     val ready get() = local || geminiKey.isNotEmpty()
-
-    private fun secret(key: String) = stored(
-        key, "",
-        { k, _ -> SecretBox.decrypt(getString(k, "").orEmpty()) },
-        { k, v -> putString(k, SecretBox.encrypt(v.trim())) },
-    )
 
     private fun <T> stored(
         key: String,

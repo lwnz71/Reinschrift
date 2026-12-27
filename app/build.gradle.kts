@@ -7,7 +7,7 @@ plugins {
 }
 
 // Für eine neue Version nur diese Zeile erhöhen; GitHub veröffentlicht sie dann von selbst.
-val appVersion = "0.1.0"
+val appVersion = "0.2.0"
 
 val sherpaVersion = "1.13.8"
 val sherpaSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"

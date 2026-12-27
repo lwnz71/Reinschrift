@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,12 +43,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.R
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.dictation.DictationService
 import io.github.lwnz71.reinschrift.dictation.Recorder
+import io.github.lwnz71.reinschrift.update.Release
 import kotlinx.coroutines.launch
 
 private enum class Dictation { IDLE, RECORDING, WORKING }
@@ -64,6 +65,7 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
     LifecycleResumeEffect(Unit) {
         micAllowed = context.micAllowed()
         buttonOn = DictationService.running
+        app.scope.launch { app.updater.checkDaily() }
         onPauseOrDispose { }
     }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { micAllowed = it }
@@ -82,6 +84,9 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            app.updater.available?.let { release ->
+                item { UpdateCard(release, app.updater::install) }
+            }
             if (!app.settings.ready || !micAllowed || !buttonOn) {
                 item {
                     SetupCard(
@@ -116,6 +121,16 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
 }
 
 private fun Context.micAllowed() = checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED
+
+@Composable
+fun UpdateCard(release: Release, install: suspend (Release, (Int) -> Unit) -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Neue Version verfügbar", style = MaterialTheme.typography.titleMedium)
+            UpdateButton(release, install)
+        }
+    }
+}
 
 @Composable
 fun SetupCard(
@@ -171,7 +186,8 @@ private fun DictateButton(app: App) {
         }
     }
     recorder = remember { Recorder(app, onLimit = ::finish) }
-    DisposableEffect(Unit) { onDispose { recorder.cancel() } }
+    // Im Hintergrund liefert das Mikrofon nur Stille, deshalb das Diktat dann abschließen
+    LifecycleStartEffect(Unit) { onStopOrDispose { if (recorder.running) finish() } }
 
     ExtendedFloatingActionButton(
         onClick = {

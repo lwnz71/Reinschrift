@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.drawable.Drawable
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -59,6 +61,8 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
                 State.RECORDING -> "Diktat beenden"
                 State.WORKING -> "Text wird geschrieben"
             }
+            // Sonst könnte das Display mitten im Diktat ausgehen
+            keepScreenOn = value == State.RECORDING
             requestLayout()
             invalidate()
         }
@@ -100,7 +104,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
         canvas.drawCircle(x, centerY, r, fill)
     }
 
-    private fun icon(canvas: Canvas, icon: android.graphics.drawable.Drawable, x: Float, half: Float) {
+    private fun icon(canvas: Canvas, icon: Drawable, x: Float, half: Float) {
         icon.setBounds((x - half).toInt(), (centerY - half).toInt(), (x + half).toInt(), (centerY + half).toInt())
         icon.draw(canvas)
     }
@@ -113,7 +117,7 @@ class BubbleView(context: Context, private val listener: Listener) : View(contex
     private var held = false
     private val hold = Runnable {
         held = true
-        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         listener.onHide()
     }
 

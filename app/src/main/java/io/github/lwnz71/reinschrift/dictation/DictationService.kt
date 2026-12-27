@@ -3,9 +3,10 @@ package io.github.lwnz71.reinschrift.dictation
 import android.Manifest.permission.RECORD_AUDIO
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -19,6 +20,7 @@ import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.engine.TextCleaner
 import io.github.lwnz71.reinschrift.ui.MainActivity
+import io.github.lwnz71.reinschrift.ui.copyText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -45,7 +47,15 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
     /** Das Feld, für das diktiert wird; nur dort wird eingefügt. */
     private var target: Field? = null
 
+    /** Beendet das Diktat beim Sperren, damit in der Tasche nichts weiterläuft. */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (recorder.running) finishRecording()
+        }
+    }
+
     override fun onServiceConnected() {
+        if (!running) registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
         running = true
     }
 
@@ -78,6 +88,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
     }
 
     override fun onDestroy() {
+        if (running) unregisterReceiver(screenOff)
         running = false
         recorder.cancel()
         hideBubble()
@@ -183,6 +194,8 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
             val entry = app.transcriber.process(Kind.DICTATION, listOf(file))
             if (entry.error.isEmpty()) insert(entry.text) else toast("${entry.error} Die Aufnahme liegt in Reinschrift.")
             backToIdle()
+            // Das Netz ist gerade ohnehin aktiv, das kostet kaum Akku
+            if (app.updater.checkDaily()) toast("Eine neue Version von Reinschrift ist da. Zum Installieren die App öffnen.")
         }
     }
 
@@ -199,7 +212,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener {
             connection.commitText(TextCleaner.joinTo(before, text), 1, null)
         } else {
             // Lieber in die Zwischenablage als in ein falsches Feld
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Diktat", text))
+            copyText(text)
             toast("Das Textfeld wurde gewechselt. Der Text ist in der Zwischenablage.")
         }
     }

@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -19,7 +19,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,27 +27,28 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.BuildConfig
 import io.github.lwnz71.reinschrift.R
 import io.github.lwnz71.reinschrift.engine.LocalModel
-import io.github.lwnz71.reinschrift.update.Release
 import io.github.lwnz71.reinschrift.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,12 +89,15 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 private fun LocalSection(app: App) = Section("Verarbeitung") {
     var state by remember { mutableStateOf<LocalModel.State>(LocalModel.State.Missing) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) {
-        while (true) {
-            val new = app.localModel.refresh()
-            // Eine Fehlermeldung stehen lassen, bis neu geladen wird
-            if (new != LocalModel.State.Missing || state !is LocalModel.State.Failed) state = new
-            delay(1000)
+    // Nur während eines Downloads und nur bei sichtbarer App regelmäßig nachsehen
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(state is LocalModel.State.Loading) {
+        if (state is LocalModel.State.Failed) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            do {
+                state = app.localModel.refresh()
+                delay(1000)
+            } while (state is LocalModel.State.Loading)
         }
     }
     CheckRow(
@@ -132,7 +136,7 @@ private fun LocalSection(app: App) = Section("Verarbeitung") {
         LocalModel.State.Ready -> {
             Hint("Das Sprachmodell ist geladen.")
             if (!app.settings.local) {
-                TextButton({ scope.launch { app.localModel.delete() } }) { Text("Sprachmodell löschen (670 MB)") }
+                TextButton({ scope.launch { app.localModel.delete(); state = app.localModel.refresh() } }) { Text("Sprachmodell löschen (670 MB)") }
             }
         }
     }
@@ -173,39 +177,30 @@ private fun GeminiSection(app: App) = Section("Gemini") {
 private fun UpdateSection(app: App) = Section("Updates") {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf("") }
-    var release by remember { mutableStateOf<Release?>(null) }
-    var progress by remember { mutableIntStateOf(-1) }
-
-    fun attempt(block: suspend () -> Unit) {
-        scope.launch {
-            try {
-                block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                message = e.userMessage()
-            } finally {
-                progress = -1
-            }
-        }
-    }
-
-    val found = release
-    if (found == null) {
+    val found = app.updater.available
+    if (found != null) {
+        UpdateButton(found, app.updater::install)
+    } else {
         Button({
-            attempt {
+            scope.launch {
                 message = "Wird gesucht …"
-                release = app.updater.check()
-                message = if (release == null) "Die App ist aktuell." else ""
+                message = try {
+                    app.updater.check()
+                    "Die App ist aktuell."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.userMessage()
+                }
             }
         }) { Text("Nach Update suchen") }
-    } else {
-        Button({ attempt { app.updater.install(found) { progress = it } } }, enabled = progress < 0) {
-            Text(if (progress < 0) "Version ${found.version} installieren" else "Lädt: $progress %")
-        }
+        if (message.isNotEmpty()) Hint(message)
     }
-    if (message.isNotEmpty()) Hint(message)
-    SecretField("GitHub-Token (nur bei privatem Repository)", app.settings.githubToken) { app.settings.githubToken = it }
+    CheckRow(
+        "Automatisch nach Updates suchen",
+        "Höchstens einmal täglich, während du die App benutzt. Installiert wird erst nach deiner Bestätigung.",
+        app.settings.autoUpdate,
+    ) { app.settings.autoUpdate = it }
 }
 
 @Composable
@@ -240,17 +235,9 @@ private fun CheckRow(title: String, hint: String, checked: Boolean, onChange: (B
 
 @Composable
 private fun SecretField(label: String, saved: String, onChange: (String) -> Unit) {
-    var text by remember { mutableStateOf(saved) }
-    OutlinedTextField(
-        text,
-        onValueChange = {
-            text = it
-            onChange(it.trim())
-        },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label) },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-    )
+    val field = rememberTextFieldState(saved)
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.trim().toString() }.drop(1).collect(onChange)
+    }
+    OutlinedSecureTextField(field, Modifier.fillMaxWidth(), label = { Text(label) })
 }

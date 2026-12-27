@@ -17,7 +17,7 @@ Der Schlüssel liegt verschlüsselt auf dem Gerät und gehört nicht ins Reposit
 
 ## Neue Version veröffentlichen
 
-`appVersion` in `app/build.gradle.kts` erhöhen und auf `main` pushen. GitHub testet, signiert und veröffentlicht die APK; die App findet sie über „Nach Update suchen“.
+`appVersion` in `app/build.gradle.kts` erhöhen und auf `main` pushen. GitHub testet, signiert und veröffentlicht die APK; die App findet sie bei der täglichen Prüfung oder über „Nach Update suchen“. Dafür muss das Repository öffentlich sein.
 
 Benötigte Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` (Alias `release`).
 
