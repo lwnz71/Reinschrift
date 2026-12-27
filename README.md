@@ -2,7 +2,7 @@
 
 Android-App (ab Android 13), die Gesprochenes in sauber geschriebenen Text verwandelt:
 
-- **Sprachnachrichten** aus WhatsApp und anderen Apps über „Teilen“ verschriftlichen und kurz zusammenfassen
+- **Sprachnachrichten** aus WhatsApp und anderen Apps über „Teilen“ verschriftlichen: Kurzfassung, alle Informationen in Stichpunkten, ganzer Text
 - **Diktieren** in jedes Textfeld über einen schwebenden Knopf, unabhängig von der Tastatur; der Text erscheint schon beim Sprechen
 
 Standardmäßig arbeitet Gemini. Mit dem Häkchen „Lokal arbeiten“ bleibt alles auf dem Gerät (Parakeet v3); dann entfernen feste Regeln die Füllwörter, und es gibt keine Kurzfassung.

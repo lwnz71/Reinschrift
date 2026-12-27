@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.ui.HomeScreen
@@ -38,6 +39,9 @@ class ScreenTest {
     private val message = Entry(
         "1", System.currentTimeMillis() - 300_000, Kind.MESSAGE,
         summary = "• Treffen am Dienstag um 15 Uhr statt 14 Uhr.\n• Bitte die Unterlagen mitbringen.\n• Offen: Kommt Jana mit?",
+        points = "Treffen:\n• Dienstag, 15 Uhr statt 14 Uhr\n• Grund: Der Raum ist vorher belegt\n• Ort bleibt gleich\n\n" +
+            "Vorbereitung:\n• Unterlagen mitbringen, vor allem die Liste vom letzten Mal\n• Kopien macht sie selbst\n\n" +
+            "Offene Frage:\n• Kommt Jana mit?",
         text = "Hallo, ich wollte dir nur kurz Bescheid geben, dass wir uns am Dienstag erst um 15 Uhr treffen. " +
             "Bring bitte die Unterlagen mit. Weißt du, ob Jana auch kommt?",
     )
@@ -67,6 +71,9 @@ class ScreenTest {
         app.history.put(Entry("3", System.currentTimeMillis(), Kind.DICTATION, error = "Keine Verbindung.", audio = listOf("x")))
         show("start") { HomeScreen(app) { } }
         rule.onNodeWithText("• Treffen am Dienstag", substring = true).performClick()
+        rule.onNodeWithText("Alles in Stichpunkten").assertExists()
+        rule.onNodeWithText("Ganzer Text").assertDoesNotExist()
+        rule.onNodeWithText("Ganzen Text anzeigen").performScrollTo().performClick()
         rule.onNodeWithText("Ganzer Text").assertExists()
         capture("start-offen")
     }

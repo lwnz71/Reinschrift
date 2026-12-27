@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Base64
 
-data class Transcript(val summary: String, val text: String)
+data class Transcript(val text: String, val points: String = "", val summary: String = "")
 
 /** Lässt Gemini Aufnahmen verschriftlichen, bereinigen und kürzen. */
 class GeminiEngine(private val http: OkHttpClient, private val settings: Settings) {
@@ -32,7 +32,7 @@ class GeminiEngine(private val http: OkHttpClient, private val settings: Setting
                 .post(body.toRequestBody(JSON))
                 .build()
             val (code, answer) = http.newCall(request).execute().use { it.code to it.body.string() }
-            if (code == 200) return@withContext GeminiProtocol.parse(kind, answer)
+            if (code == 200) return@withContext GeminiProtocol.parse(answer)
             last = GeminiProtocol.error(code, answer)
             // Modell abgekündigt, ausgelastet oder Gratis-Kontingent erschöpft: nächstes probieren
             if (code != 404 && code != 429 && code < 500) throw last
@@ -104,13 +104,15 @@ $RULES
 $RULES
 - Mehrere Aufnahmen gehören in ihrer Reihenfolge zusammen.
 
-Feld „kurzfassung“: Das Wesentliche sauber und kurz, höchstens drei Sätze oder kurze Stichpunkte mit „• “. Nenne Termine, Zahlen, Bitten und offene Fragen genau. Schreibe direkt den Inhalt, nicht „Die Person sagt“. Ist die Nachricht schon sehr kurz, lass das Feld leer.
-Feld „text“: Der vollständige, bereinigte Wortlaut."""
+Feld „text“: Der vollständige, bereinigte Wortlaut.
+Feld „stichpunkte“: Alle Informationen aus „text“, geordnet und schnell erfassbar. Nichts Inhaltliches darf fehlen, auch keine Nebenthemen, Begründungen, Namen, Zahlen, Termine, Bitten und Fragen; nur Wiederholungen und Plauderei entfallen. Ordne nach Themen: je Thema eine kurze Überschrift in eigener Zeile mit Doppelpunkt am Ende, darunter knappe Stichpunkte, jeder in eigener Zeile und mit „• “ am Anfang, zwischen den Themen eine Leerzeile. Bei nur einem Thema ohne Überschrift. Kein Markdown.
+Feld „kurzfassung“: Das Wesentliche sauber und kurz, höchstens drei Sätze oder kurze Stichpunkte mit „• “. Nenne Termine, Zahlen, Bitten und offene Fragen genau.
+Schreibe in „stichpunkte“ und „kurzfassung“ direkt den Inhalt, nicht „Die Person sagt“. Ist die Nachricht nur ein oder zwei Sätze lang, lass beide Felder leer."""
 
     fun request(kind: Kind, audio: List<Pair<String, String>>, vocabulary: List<String> = emptyList()): String {
         val rules = (if (kind == Kind.MESSAGE) MESSAGE else DICTATION) +
             if (vocabulary.isEmpty()) "" else "\n\nSchreibe diese Namen und Begriffe genau so: ${vocabulary.joinToString()}"
-        val fields = if (kind == Kind.MESSAGE) listOf("kurzfassung", "text") else listOf("text")
+        val fields = if (kind == Kind.MESSAGE) listOf("text", "stichpunkte", "kurzfassung") else listOf("text")
         val parts = JSONArray()
         audio.forEach { (mime, data) ->
             parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", mime).put("data", data)))
@@ -132,7 +134,7 @@ Feld „text“: Der vollständige, bereinigte Wortlaut."""
     private fun textContent(text: String) =
         JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))
 
-    fun parse(kind: Kind, answer: String): Transcript {
+    fun parse(answer: String): Transcript {
         val root = JSONObject(answer)
         val candidate = root.optJSONArray("candidates")?.optJSONObject(0)
             ?: throw UserError("Gemini hat die Aufnahme abgelehnt.")
@@ -147,8 +149,8 @@ Feld „text“: Der vollständige, bereinigte Wortlaut."""
             .joinToString("") { it.optString("text") }
         try {
             val result = JSONObject(json)
-            val summary = if (kind == Kind.MESSAGE) result.optString("kurzfassung").trim() else ""
-            return Transcript(summary, result.optString("text").trim())
+            fun field(name: String) = result.optString(name).trim()
+            return Transcript(field("text"), field("stichpunkte"), field("kurzfassung"))
         } catch (e: JSONException) {
             throw UserError("Gemini hat unvollständig geantwortet. Bitte noch einmal versuchen.", e)
         }

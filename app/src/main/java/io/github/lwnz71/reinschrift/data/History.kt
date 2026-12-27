@@ -13,6 +13,8 @@ data class Entry(
     val time: Long,
     val kind: Kind,
     val summary: String = "",
+    /** Alle Informationen, nach Themen in Stichpunkte gegliedert. */
+    val points: String = "",
     val text: String = "",
     /** Gesetzt, wenn die Verarbeitung fehlschlug; [audio] erlaubt dann einen neuen Versuch. */
     val error: String = "",
@@ -57,7 +59,7 @@ class History(dir: File) {
 
     private fun toJson(e: Entry) = JSONObject()
         .put("id", e.id).put("time", e.time).put("kind", e.kind.name)
-        .put("summary", e.summary).put("text", e.text)
+        .put("summary", e.summary).put("points", e.points).put("text", e.text)
         .put("error", e.error).put("audio", JSONArray(e.audio))
 
     private fun fromJson(o: JSONObject): Entry {
@@ -67,6 +69,8 @@ class History(dir: File) {
             time = o.getLong("time"),
             kind = Kind.valueOf(o.getString("kind")),
             summary = o.getString("summary"),
+            // Fehlt in Einträgen vor Version 0.4
+            points = o.optString("points"),
             text = o.getString("text"),
             error = o.getString("error"),
             audio = List(audio.length(), audio::getString),

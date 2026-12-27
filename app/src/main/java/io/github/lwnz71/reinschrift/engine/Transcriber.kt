@@ -38,7 +38,7 @@ class Transcriber(
             // Bei „Lokal arbeiten“ gibt es bewusst keinen Rückfall auf Gemini
             val transcript = if (settings.local) local.transcribe(files) else gemini.transcribe(entry.kind, files)
             if (transcript.text.isEmpty()) throw UserError("Es war nichts zu verstehen.")
-            entry.copy(summary = transcript.summary, text = transcript.text, error = "", audio = emptyList())
+            entry.copy(summary = transcript.summary, points = transcript.points, text = transcript.text, error = "", audio = emptyList())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

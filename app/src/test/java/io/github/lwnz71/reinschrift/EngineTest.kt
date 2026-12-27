@@ -26,16 +26,17 @@ class EngineTest {
 
     @Test
     fun liestGeminiAntwort() {
-        val result = GeminiProtocol.parse(Kind.MESSAGE, answer("""{"kurzfassung":" Treffen um 15 Uhr. ","text":"Hallo!"}"""))
+        val result = GeminiProtocol.parse(answer("""{"kurzfassung":" Treffen um 15 Uhr. ","stichpunkte":"• Treffen","text":"Hallo!"}"""))
         assertEquals("Treffen um 15 Uhr.", result.summary)
+        assertEquals("• Treffen", result.points)
         assertEquals("Hallo!", result.text)
     }
 
     @Test
     fun meldetUnbrauchbareAntworten() {
-        assertThrows(UserError::class.java) { GeminiProtocol.parse(Kind.MESSAGE, "{}") }
-        assertThrows(UserError::class.java) { GeminiProtocol.parse(Kind.MESSAGE, answer("abgeschn")) }
-        assertThrows(UserError::class.java) { GeminiProtocol.parse(Kind.MESSAGE, answer("{}", "SAFETY")) }
+        assertThrows(UserError::class.java) { GeminiProtocol.parse("{}") }
+        assertThrows(UserError::class.java) { GeminiProtocol.parse(answer("abgeschn")) }
+        assertThrows(UserError::class.java) { GeminiProtocol.parse(answer("{}", "SAFETY")) }
         val error = GeminiProtocol.error(400, """{"error":{"message":"API key not valid."}}""")
         assertTrue("ungültig" in error.message!!)
     }
@@ -44,7 +45,7 @@ class EngineTest {
     fun verlangtKurzfassungNurBeiNachrichten() {
         fun required(kind: Kind) = JSONObject(GeminiProtocol.request(kind, listOf("audio/ogg" to "AA==")))
             .getJSONObject("generationConfig").getJSONObject("responseSchema").getJSONArray("required").toString()
-        assertEquals("""["kurzfassung","text"]""", required(Kind.MESSAGE))
+        assertEquals("""["text","stichpunkte","kurzfassung"]""", required(Kind.MESSAGE))
         assertEquals("""["text"]""", required(Kind.DICTATION))
     }
 
@@ -87,6 +88,13 @@ class EngineTest {
         history.put(failed.copy(error = "", text = "Fertig", audio = emptyList()))
         assertEquals("Fertig", history.entries.value.single().text)
         assertFalse(audio.exists())
+    }
+
+    @Test
+    fun liestVerlaufAusAelterenVersionen() {
+        folder.newFile("history.json")
+            .writeText("""[{"id":"1","time":5,"kind":"MESSAGE","summary":"Kurz","text":"Lang","error":"","audio":[]}]""")
+        assertEquals(Entry("1", 5, Kind.MESSAGE, summary = "Kurz", text = "Lang"), History(folder.root).entries.value.single())
     }
 
     @Test

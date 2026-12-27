@@ -42,7 +42,7 @@ class LocalEngine(private val model: LocalModel, private val scope: CoroutineSco
                 TextCleaner.clean(pieces.filter(String::isNotBlank).joinToString(" "))
             }
         }
-        return Transcript(summary = "", text = texts.filter(String::isNotEmpty).joinToString("\n\n"))
+        return Transcript(texts.filter(String::isNotEmpty).joinToString("\n\n"))
     }
 
     private suspend fun <T> use(block: (OfflineRecognizer) -> T): T = lock.withLock {
