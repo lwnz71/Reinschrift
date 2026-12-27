@@ -6,6 +6,7 @@ import io.github.lwnz71.reinschrift.engine.TextCleaner
 interface Editor {
     /** Text vor dem Cursor oder null, wenn das Feld ihn nicht verrät. */
     fun before(length: Int): String?
+    fun isEmpty(): Boolean
     fun delete(length: Int)
     fun insert(text: String)
 }
@@ -30,6 +31,9 @@ class LiveText {
         lead = null
         return true
     }
+
+    /** Ob das Feld nach dem Schreiben geleert wurde, also die Nachricht abgeschickt ist. */
+    fun isSent(editor: Editor) = written.isNotEmpty() && editor.isEmpty()
 
     /** Entfernt alles Diktierte, auch aus den fortgesetzten Diktaten. */
     fun clear(editor: Editor) {

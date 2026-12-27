@@ -27,6 +27,7 @@ class LiveTest {
         var deleted = 0
         var secretive = false
         override fun before(length: Int): String? = if (secretive) null else text.takeLast(length)
+        override fun isEmpty() = !secretive && text.isEmpty()
         override fun delete(length: Int) {
             deleted += length
             text = text.dropLast(length)
@@ -70,8 +71,11 @@ class LiveTest {
     fun setztNachDemAbschickenNichtFort() {
         val field = FakeField()
         val live = LiveText()
+        assertFalse(live.isSent(field))
         live.update(field, "Gesendet.", final = true)
+        assertFalse(live.isSent(field))
         field.text = ""
+        assertTrue(live.isSent(field))
         assertFalse(live.resume(field))
         live.clear(field)
         assertEquals("", field.text)

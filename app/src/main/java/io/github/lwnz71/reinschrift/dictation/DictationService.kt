@@ -53,6 +53,9 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
     private var target: Field? = null
     private var liveText = LiveText()
 
+    /** Das Diktierte wurde schon abgeschickt; was noch nachkommt, wird nicht mehr gebraucht. */
+    private var sent = false
+
     /** Beendet das Diktat beim Sperren, damit in der Tasche nichts weiterläuft. */
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -69,6 +72,13 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             field = if (isDictatable(attribute.inputType)) Field(attribute) else null
             updateBubble()
+            stopIfSent()
+        }
+
+        override fun onUpdateSelection(
+            oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int,
+        ) {
+            if (newSelEnd == 0) stopIfSent()
         }
 
         override fun onFinishInput() {
@@ -170,12 +180,20 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
             return
         }
         target = field
+        sent = false
         if (editor()?.let(liveText::resume) != true) liveText = LiveText()
         try {
             session.start()
         } catch (_: Exception) {
             toast("Das Mikrofon ist gerade nicht verfügbar.")
         }
+    }
+
+    /** Beendet eine noch laufende Aufnahme, sobald die Nachricht abgeschickt ist. */
+    private fun stopIfSent() {
+        if (session.state == DictationState.IDLE || editor()?.let(liveText::isSent) != true) return
+        sent = true
+        session.cancel()
     }
 
     override fun onState(state: DictationState) {
@@ -194,7 +212,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
     override fun onDone(entry: Entry) {
         if (entry.error.isNotEmpty()) {
             toast("${entry.error} Die Aufnahme liegt in Reinschrift.")
-        } else if (!write(entry.text, final = true)) {
+        } else if (!sent && !write(entry.text, final = true)) {
             // Lieber in die Zwischenablage als an eine falsche Stelle
             copyText(entry.text)
             toast("Das Textfeld wurde inzwischen geändert. Der ganze Text ist in der Zwischenablage.")
@@ -220,6 +238,8 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
     private class ConnectionEditor(private val connection: InputMethod.AccessibilityInputConnection) : Editor {
         override fun before(length: Int): String? =
             connection.getSurroundingText(length, 0, 0)?.let { it.text.substring(0, it.selectionStart) }
+
+        override fun isEmpty() = connection.getSurroundingText(1, 1, 0)?.text?.isEmpty() == true
 
         override fun delete(length: Int) = connection.deleteSurroundingText(length, 0)
 
