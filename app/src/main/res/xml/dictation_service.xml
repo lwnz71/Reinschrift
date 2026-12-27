@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagInputMethodEditor"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/dictation_description"
+    android:settingsActivity="io.github.lwnz71.reinschrift.ui.MainActivity"
+    android:summary="@string/dictation_summary" />

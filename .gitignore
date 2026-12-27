@@ -1,0 +1,20 @@
+# Build und Werkzeuge
+.gradle/
+build/
+.kotlin/
+local.properties
+captures/
+.idea/
+*.iml
+.DS_Store
+
+# Wird beim Bauen geladen
+app/libs/
+
+# Ergebnisse und Geheimnisse
+*.apk
+*.aab
+*.p12
+*.jks
+*.keystore
+ANDROID_KEYSTORE_*
