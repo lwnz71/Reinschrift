@@ -42,6 +42,12 @@ class Settings(context: Context) {
 
     var autoUpdate by stored("autoUpdate", true, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
 
+    /** Version, für die es schon eine Benachrichtigung gab. */
+    var announcedVersion by stored("announcedVersion", "", { k, d -> getString(k, d).orEmpty() }) { k, v -> putString(k, v) }
+
+    /** Android soll nur einmal von selbst nach Benachrichtigungen fragen. */
+    var askedNotifications by stored("askedNotifications", false, SharedPreferences::getBoolean) { k, v -> putBoolean(k, v) }
+
     /** Zeitpunkt der letzten Prüfung, bei der die App aktuell war. */
     var upToDateAt by stored("upToDateAt", 0L, SharedPreferences::getLong) { k, v -> putLong(k, v) }
 

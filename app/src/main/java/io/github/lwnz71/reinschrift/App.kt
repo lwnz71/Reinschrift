@@ -7,6 +7,7 @@ import io.github.lwnz71.reinschrift.engine.GeminiEngine
 import io.github.lwnz71.reinschrift.engine.LocalEngine
 import io.github.lwnz71.reinschrift.engine.LocalModel
 import io.github.lwnz71.reinschrift.engine.Transcriber
+import io.github.lwnz71.reinschrift.update.UpdateNotification
 import io.github.lwnz71.reinschrift.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,20 @@ class App : Application() {
     val local by lazy { LocalEngine(localModel, scope) }
     val transcriber by lazy { Transcriber(settings, gemini, local, history, filesDir) }
     val updater by lazy { Updater(this, http, settings) }
+
+    /**
+     * Sucht nach Updates, während die App im Hintergrund etwas erledigt hat, und meldet jede Version einmal.
+     * Das Netz ist dann ohnehin aktiv, das kostet kaum Akku.
+     */
+    fun checkForUpdate() {
+        scope.launch {
+            if (!updater.checkDaily()) return@launch
+            val release = updater.available ?: return@launch
+            if (release.version == settings.announcedVersion || !UpdateNotification.allowed(this@App)) return@launch
+            UpdateNotification.show(this@App, release)
+            settings.announcedVersion = release.version
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

@@ -20,7 +20,6 @@ import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.ui.MainActivity
 import io.github.lwnz71.reinschrift.ui.copyText
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Blendet in Textfeldern den Diktierknopf ein und schreibt das Ergebnis neben jeder Tastatur ins Feld. */
@@ -203,6 +202,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
             windows.updateViewLayout(view, layout)
         }
         updateBubble()
+        if (state == DictationState.IDLE) app.checkForUpdate()
     }
 
     override fun onText(text: String) {
@@ -218,10 +218,6 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
             toast("Das Textfeld wurde inzwischen geändert. Der ganze Text ist in der Zwischenablage.")
         }
         target = null
-        app.scope.launch {
-            // Das Netz ist gerade ohnehin aktiv, das kostet kaum Akku
-            if (app.updater.checkDaily()) toast("Eine neue Version von Reinschrift ist da. Zum Installieren die App öffnen.")
-        }
     }
 
     /** Bringt das Textfeld auf den Stand von [text]; false, wenn das nicht mehr gefahrlos geht. */

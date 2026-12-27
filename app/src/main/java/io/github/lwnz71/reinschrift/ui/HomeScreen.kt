@@ -1,5 +1,6 @@
 package io.github.lwnz71.reinschrift.ui
 
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.Manifest.permission.RECORD_AUDIO
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +54,7 @@ import io.github.lwnz71.reinschrift.dictation.DictationService
 import io.github.lwnz71.reinschrift.dictation.DictationSession
 import io.github.lwnz71.reinschrift.dictation.DictationState
 import io.github.lwnz71.reinschrift.update.Release
+import io.github.lwnz71.reinschrift.update.UpdateNotification
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +74,14 @@ fun HomeScreen(app: App, onSettings: () -> Unit) {
     // Im Hintergrund liefert das Mikrofon nur Stille, deshalb das Diktat dann abschließen
     LifecycleStartEffect(Unit) { onStopOrDispose { dictation.finish() } }
     val askMic = rememberLauncherForActivityResult(RequestPermission()) { micAllowed = it }
+    val askNotifications = rememberLauncherForActivityResult(RequestPermission()) { }
+    LaunchedEffect(app.settings.ready && micAllowed) {
+        val useful = app.settings.ready && micAllowed && app.settings.autoUpdate && !UpdateNotification.allowed(context)
+        if (useful && !app.settings.askedNotifications) {
+            app.settings.askedNotifications = true
+            askNotifications.launch(POST_NOTIFICATIONS)
+        }
+    }
 
     Scaffold(
         topBar = {

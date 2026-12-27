@@ -1,5 +1,7 @@
 package io.github.lwnz71.reinschrift
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -15,6 +17,8 @@ import io.github.lwnz71.reinschrift.data.Kind
 import io.github.lwnz71.reinschrift.ui.HomeScreen
 import io.github.lwnz71.reinschrift.ui.UpdateCard
 import io.github.lwnz71.reinschrift.update.Release
+import io.github.lwnz71.reinschrift.update.UpdateNotification
+import org.junit.Assert.assertEquals
 import io.github.lwnz71.reinschrift.ui.ReinschriftTheme
 import io.github.lwnz71.reinschrift.ui.SettingsScreen
 import io.github.lwnz71.reinschrift.ui.ShareSheet
@@ -83,6 +87,13 @@ class ScreenTest {
         show("update") { UpdateCard(Release("9.9.9", "")) { _, _ -> throw UserError("Download fehlgeschlagen.") } }
         rule.onNodeWithText("Version 9.9.9 installieren").performClick()
         rule.onNodeWithText("Download fehlgeschlagen.").assertExists()
+    }
+
+    @Test
+    fun benachrichtigungNenntDieVersion() {
+        UpdateNotification.show(app, Release("9.9.9", ""))
+        val shown = app.getSystemService(NotificationManager::class.java).activeNotifications.single().notification
+        assertEquals("Reinschrift 9.9.9 ist da", shown.extras.getString(Notification.EXTRA_TITLE))
     }
 
     @Test

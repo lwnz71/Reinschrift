@@ -111,7 +111,10 @@ class ShareModel(application: android.app.Application) : AndroidViewModel(applic
     /** Läuft in der App weiter, falls das Blatt vorher geschlossen wird; das Ergebnis steht dann im Verlauf. */
     private fun work(block: suspend () -> Entry) {
         state = ShareState.Working(app.settings.local)
-        app.scope.launch { state = ShareState.Done(block()) }
+        app.scope.launch {
+            state = ShareState.Done(block())
+            app.checkForUpdate()
+        }
     }
 
     /** Der Zugriff auf geteilte Dateien endet mit dem Fenster, deshalb sofort kopieren. */

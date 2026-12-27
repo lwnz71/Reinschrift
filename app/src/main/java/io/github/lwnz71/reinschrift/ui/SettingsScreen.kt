@@ -1,6 +1,8 @@
 package io.github.lwnz71.reinschrift.ui
 
 import android.content.Intent
+import android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+import android.provider.Settings.EXTRA_APP_PACKAGE
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -40,12 +42,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.BuildConfig
 import io.github.lwnz71.reinschrift.R
 import io.github.lwnz71.reinschrift.engine.LocalModel
+import io.github.lwnz71.reinschrift.update.UpdateNotification
 import io.github.lwnz71.reinschrift.userMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -211,9 +215,23 @@ private fun UpdateSection(app: App) = Section("Updates") {
     }
     CheckRow(
         "Automatisch nach Updates suchen",
-        "Höchstens einmal täglich, während du die App benutzt. Installiert wird erst nach deiner Bestätigung.",
+        "Höchstens einmal täglich, während du die App benutzt. Neue Versionen kommen als Benachrichtigung, installiert wird erst nach deiner Bestätigung.",
         app.settings.autoUpdate,
     ) { app.settings.autoUpdate = it }
+
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(UpdateNotification.allowed(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = UpdateNotification.allowed(context)
+        onPauseOrDispose { }
+    }
+    if (app.settings.autoUpdate && !allowed) {
+        TextButton({
+            context.startActivity(
+                Intent(ACTION_APP_NOTIFICATION_SETTINGS).putExtra(EXTRA_APP_PACKAGE, context.packageName),
+            )
+        }) { Text("Benachrichtigungen erlauben") }
+    }
 }
 
 @Composable
