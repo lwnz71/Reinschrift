@@ -4,5 +4,5 @@
     <string name="share_label">Als Text (Reinschrift)</string>
     <string name="dictation_label">Reinschrift-Diktierknopf</string>
     <string name="dictation_summary">Schwebender Knopf zum Diktieren in jedes Textfeld</string>
-    <string name="dictation_description">Zeigt in Textfeldern einen schwebenden Diktierknopf und fügt den fertigen Text dort ein.\n\nDie App liest keine Bildschirminhalte. Nur während eines Diktats liest sie den Text direkt vor dem Cursor, um Eigenes zu verbessern und Fremdes nicht zu verändern. In Passwortfeldern erscheint der Knopf nicht.</string>
+    <string name="dictation_description">Zeigt in Textfeldern einen schwebenden Diktierknopf und fügt den fertigen Text dort ein.\n\nAndroid meldet der App, wenn ein Textfeld aktiv wird. Den Inhalt des Bildschirms liest sie nicht. Nur während eines Diktats liest sie den Text direkt vor dem Cursor, um Eigenes zu verbessern und Fremdes nicht zu verändern. In Passwortfeldern erscheint der Knopf nicht.</string>
 </resources>

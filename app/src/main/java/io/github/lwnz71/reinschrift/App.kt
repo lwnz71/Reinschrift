@@ -53,6 +53,8 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Das Entschlüsseln soll später nicht den Diktierknopf aufhalten
+        scope.launch(Dispatchers.IO) { settings }
         // Reste abgebrochener Vorgänge entfernen
         val leftovers = cacheDir.listFiles().orEmpty()
         scope.launch(Dispatchers.IO) { leftovers.forEach { it.deleteRecursively() } }

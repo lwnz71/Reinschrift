@@ -10,7 +10,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.text.InputType
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
@@ -20,18 +19,13 @@ import io.github.lwnz71.reinschrift.App
 import io.github.lwnz71.reinschrift.data.Entry
 import io.github.lwnz71.reinschrift.ui.MainActivity
 import io.github.lwnz71.reinschrift.ui.copyText
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Blendet in Textfeldern den Diktierknopf ein und schreibt das Ergebnis neben jeder Tastatur ins Feld. */
 class DictationService : AccessibilityService(), BubbleView.Listener, DictationSession.Listener {
-    private data class Field(val app: String?, val id: Int, val multiLine: Boolean) {
-        constructor(info: EditorInfo) : this(
-            info.packageName,
-            info.fieldId,
-            multiLine = info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0,
-        )
-    }
-
     private val app get() = application as App
     private val windows by lazy { getSystemService(WindowManager::class.java) }
     private val session by lazy { DictationSession(app, this) }
@@ -45,11 +39,14 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
-    /** Das Textfeld, in dem der Cursor gerade steht. */
-    private var field: Field? = null
+    private val fields = FieldTracker()
+    private var connectTimeout: Job? = null
 
     /** Das Feld, für das diktiert wird; nur dort wird eingefügt. */
     private var target: Field? = null
+
+    /** App, für die schon gesprochen wird, während die Verbindung zu ihrem Feld noch fehlt. */
+    private var awaited: String? = null
     private var liveText = LiveText()
 
     /** Das Diktierte wurde schon abgeschickt; was noch nachkommt, wird nicht mehr gebraucht. */
@@ -69,7 +66,8 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
 
     override fun onCreateInputMethod(): InputMethod = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
-            field = if (isDictatable(attribute.inputType)) Field(attribute) else null
+            fields.onConnected(attribute)
+            if (awaited != null && fields.field?.app == awaited) aimAtField()
             updateBubble()
             stopIfSent()
         }
@@ -81,12 +79,25 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         }
 
         override fun onFinishInput() {
-            field = null
+            fields.onDisconnected()
             updateBubble()
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Zeigt den Knopf sofort, statt auf den Start der Tastatur zu warten. Der Inhalt des Felds wird nicht gelesen. */
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED) return
+        val isText = event.className?.endsWith("EditText") == true && !event.isPassword
+        fields.onFocus(event.packageName?.toString(), isText)
+        updateBubble()
+        connectTimeout?.cancel()
+        if (fields.expected == null) return
+        connectTimeout = app.scope.launch {
+            delay(CONNECT_TIMEOUT_MS)
+            fields.giveUp()
+            updateBubble()
+        }
+    }
 
     override fun onInterrupt() = Unit
 
@@ -101,6 +112,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
     override fun onDestroy() {
         if (running) unregisterReceiver(screenOff)
         running = false
+        connectTimeout?.cancel()
         session.cancel()
         hideBubble()
         super.onDestroy()
@@ -109,7 +121,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
     // region Knopf
 
     private fun updateBubble() {
-        if (field != null || session.state != DictationState.IDLE) showBubble() else hideBubble()
+        if (fields.active || session.state != DictationState.IDLE) showBubble() else hideBubble()
     }
 
     private fun showBubble() {
@@ -170,6 +182,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         session.cancel()
         editor()?.let(liveText::clear)
         target = null
+        awaited = null
     }
 
     private fun startDictation() {
@@ -178,9 +191,10 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
-        target = field
         sent = false
-        if (editor()?.let(liveText::resume) != true) liveText = LiveText()
+        target = null
+        awaited = fields.expected
+        if (awaited == null) aimAtField()
         try {
             session.start()
         } catch (_: Exception) {
@@ -193,6 +207,13 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         if (session.state == DictationState.IDLE || editor()?.let(liveText::isSent) != true) return
         sent = true
         session.cancel()
+    }
+
+    /** Legt das gerade verbundene Feld als Ziel des Diktats fest. */
+    private fun aimAtField() {
+        awaited = null
+        target = fields.field
+        if (editor()?.let(liveText::resume) != true) liveText = LiveText()
     }
 
     override fun onState(state: DictationState) {
@@ -215,9 +236,11 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         } else if (!sent && !write(entry.text, final = true)) {
             // Lieber in die Zwischenablage als an eine falsche Stelle
             copyText(entry.text)
-            toast("Das Textfeld wurde inzwischen geändert. Der ganze Text ist in der Zwischenablage.")
+            val reason = if (target == null) "Das Textfeld war nicht erreichbar." else "Das Textfeld wurde inzwischen geändert."
+            toast("$reason Der ganze Text ist in der Zwischenablage.")
         }
         target = null
+        awaited = null
     }
 
     /** Bringt das Textfeld auf den Stand von [text]; false, wenn das nicht mehr gefahrlos geht. */
@@ -229,7 +252,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
 
     /** Zugriff auf das Feld, für das diktiert wird, solange der Cursor noch dort steht. */
     private fun editor(): Editor? =
-        inputMethod?.currentInputConnection?.takeIf { target != null && target == field }?.let(::ConnectionEditor)
+        inputMethod?.currentInputConnection?.takeIf { target != null && target == fields.field }?.let(::ConnectionEditor)
 
     private class ConnectionEditor(private val connection: InputMethod.AccessibilityInputConnection) : Editor {
         override fun before(length: Int): String? =
@@ -254,16 +277,7 @@ class DictationService : AccessibilityService(), BubbleView.Listener, DictationS
         var running = false
             private set
 
-        /** Freitext ja, Zahlenfelder und Passwörter nein. */
-        fun isDictatable(inputType: Int): Boolean {
-            if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
-            return when (inputType and InputType.TYPE_MASK_VARIATION) {
-                InputType.TYPE_TEXT_VARIATION_PASSWORD,
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-                -> false
-                else -> true
-            }
-        }
+        /** So lange bleibt der Knopf ohne Verbindung zum Textfeld stehen. */
+        private const val CONNECT_TIMEOUT_MS = 8000L
     }
 }
